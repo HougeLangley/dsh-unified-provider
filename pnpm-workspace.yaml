@@ -4,7 +4,7 @@ catalogMode: manual
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
   - dsh-detach@0.1.0
-  - dsh-taiwind@0.4.2
+  - dsh-taiwind@0.5.0
 
 trustPolicy: no-downgrade
 autoInstallPeers: false

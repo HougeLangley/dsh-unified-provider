@@ -8,7 +8,7 @@ import { server } from './server/index'
 import { providers } from './service/providers'
 
 export const name = 'dsh-unified-provider'
-export const inject = ['webServer', 'connection', 'connection.authentication', 'llm', 'settings', 'credentials'] as const
+export const inject = ['webServer', 'connection', 'connection:authentication', 'llm', 'settings', 'credentials'] as const
 
 export async function apply(ctx: Context): Promise<void> {
   await ctx.effect(() => server(ctx), 'dsh-unified-provider:routes')

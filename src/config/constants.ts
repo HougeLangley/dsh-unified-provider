@@ -5,7 +5,7 @@
 
 /**
  * 媒体/生成类模型（image、video、embedding、tts、text2music、realtime、decision）。
- * DSH 0.3.0-rc.3 只有 chat LLM 调用契约，没有这些模型的执行/展示链路；展示它们会让人误以为可用。
+ * DSH 0.4.0-rc.1 仍只有 chat LLM 调用契约，没有这些模型的执行/展示链路；展示它们会让人误以为可用。
  * ASR 不在这里隐藏：它通过官方 voice-input bundle 的 speechToText 服务工作，并有独立集成。
  */
 export const SHOW_MEDIA_MODEL_TYPES = false

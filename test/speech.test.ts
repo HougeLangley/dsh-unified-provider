@@ -51,7 +51,7 @@ describe('optional speech dependency', () => {
       const installedManifest = JSON.parse(await readFile(join(appDir, 'node_modules', 'dsh-unified-provider', 'package.json'), 'utf8')) as { version: string, dependencies?: Record<string, string>, peerDependencies?: Record<string, string>, peerDependenciesMeta?: Record<string, { optional?: boolean }> }
       expect(installedManifest.version).toBe(manifest.version)
       expect(installedManifest.dependencies?.[optionalSpeechPackage]).toBeUndefined()
-      expect(installedManifest.peerDependencies?.[optionalSpeechPackage]).toBe('^0.3.0-rc.1')
+      expect(installedManifest.peerDependencies?.[optionalSpeechPackage]).toBe('^0.4.0-rc.1')
       expect(installedManifest.peerDependenciesMeta?.[optionalSpeechPackage]?.optional).toBe(true)
       const imported = run({ command: process.execPath, args: ['--input-type=module', '--eval', 'const plugin = await import(\'dsh-unified-provider\'); console.log(JSON.stringify({ name: plugin.name, apply: typeof plugin.apply, routes: Array.isArray(plugin.inject) }));'], shell: false }, appDir)
       expect(imported.status, imported.output).toBe(0)
