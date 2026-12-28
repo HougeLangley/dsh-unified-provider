@@ -33,7 +33,7 @@ export type NearTokenInstallOutcome
 function pluginManagerOf(ctx: Context): PluginManagerRemote | undefined {
   try {
     const read = ctx.get as unknown as (key: string) => unknown
-    return read.call(ctx, 'remote.pluginManager') as PluginManagerRemote | undefined
+    return read.call(ctx, 'remote:pluginManager') as PluginManagerRemote | undefined
   }
   catch {
     return undefined
@@ -103,7 +103,7 @@ export async function ensureNearTokenPlugin(ctx: Context): Promise<NearTokenInst
  * Turn the separate NearToken bundle off or on through the same DSH Plugin
  * Manager remote. Enabling reuses ensureNearTokenPlugin (install or enable);
  * disabling calls setBundleEnabled so the switch is not just local UI state.
- * @param ctx - client context that may expose remote.pluginManager.
+ * @param ctx - client context that may expose remote:pluginManager.
  * @param enabled - requested state for the NearToken bundle.
  * @returns the same outcome vocabulary as install, for status/toast display.
  */

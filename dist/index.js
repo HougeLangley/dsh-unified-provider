@@ -1661,24 +1661,6 @@ function buildChatProfile(provider, state) {
 		models: models_
 	};
 }
-function chatDirectoryEntries(routeKeyOf) {
-	const entries = [];
-	for (const providerId of catalogProviderIds()) {
-		if (providerId === "deepseek") continue;
-		if (!providerSupportsChat(providerId)) continue;
-		const provider = providerOf(providerId);
-		if (provider === void 0) continue;
-		const routeKey = routeKeyOf(providerId);
-		entries.push({
-			provider: routeKey,
-			displayName: provider.name,
-			settingsNs: "llm-pi-ai",
-			settingsPath: ["providers", routeKey],
-			declared: true
-		});
-	}
-	return entries;
-}
 // src/utils/paths.ts
 function resolveUnifiedProviderStatePath(env = process.env) {
 	const raw = env.DSH_HOME?.trim();
@@ -1850,8 +1832,6 @@ const oauthAttempts = /* @__PURE__ */ new Map();
 var ProviderRuntime = class {
 	ctx;
 	store;
-	directoryHandle;
-	directoryEntries = [];
 	startup;
 	disposed = false;
 	offSettings;
@@ -1873,8 +1853,6 @@ var ProviderRuntime = class {
 		this.disposed = true;
 		this.offSettings?.();
 		this.offSettings = void 0;
-		this.directoryHandle?.();
-		this.directoryHandle = void 0;
 		for (const entry of [...this.speechRegistrations.values()]) try {
 			await entry.dispose();
 		} catch {}
@@ -1884,7 +1862,6 @@ var ProviderRuntime = class {
 		await this.store.load();
 		await this.migrateDeepSeekToOfficial();
 		await this.reconcileOfficialProfiles();
-		this.installDirectory();
 		this.knownProfileRoutes = new Set(Object.keys(readPiAiProfiles(this.ctx).profiles));
 		this.offSettings = this.ctx.on("settings/document-updated", (ns) => {
 			if (ns === "llm-pi-ai") this.scheduleReconcile();
@@ -2009,38 +1986,6 @@ var ProviderRuntime = class {
 		for (const [providerId, providerState] of Object.entries(state.providers)) owners.set(providerRouteKey(providerId, providerState), providerId);
 		for (const imported of Object.values(state.importedProfiles)) owners.set(imported.routeKey, imported.providerId);
 		return owners;
-	}
-	directoryEntriesFor(state) {
-		const entries = chatDirectoryEntries((id) => providerRouteKey(id, state.providers[id]));
-		for (const [id, providerState] of Object.entries(state.providers)) {
-			if (providerState.customProvider === void 0) continue;
-			const provider = providerRouteKey(id, providerState);
-			if (entries.some((entry) => entry.provider === provider)) continue;
-			entries.push({
-				provider,
-				displayName: providerState.customProvider.name,
-				settingsNs: "llm-pi-ai",
-				settingsPath: ["providers", provider],
-				declared: true
-			});
-		}
-		return entries;
-	}
-	installDirectory() {
-		if (this.directoryHandle !== void 0 || this.disposed) return;
-		const existing = new Set(this.ctx.llm.listConfigurableProviders().map((entry) => entry.provider));
-		const entries = this.directoryEntriesFor(this.store.current).filter((entry) => !existing.has(entry.provider));
-		if (entries.length === 0) return;
-		this.directoryHandle = this.ctx.llm.registerConfigurableProviders(entries);
-		this.directoryEntries = entries;
-	}
-	refreshDirectory() {
-		if (this.directoryHandle === void 0) return;
-		const own = new Set(this.directoryEntries.map((entry) => entry.provider));
-		const foreign = new Set(this.ctx.llm.listConfigurableProviders().filter((entry) => !own.has(entry.provider)).map((entry) => entry.provider));
-		const entries = this.directoryEntriesFor(this.store.current).filter((entry) => !foreign.has(entry.provider));
-		this.directoryHandle.replace(entries);
-		this.directoryEntries = entries;
 	}
 	async importOfficialProfiles() {
 		const { profiles } = readPiAiProfiles(this.ctx);
@@ -2611,7 +2556,6 @@ var ProviderRuntime = class {
 				updatedAt: (/* @__PURE__ */ new Date()).toISOString()
 			};
 		});
-		this.refreshDirectory();
 		await this.syncChatProfile(providerId);
 		return this.clientState();
 	}
@@ -2628,7 +2572,6 @@ var ProviderRuntime = class {
 			delete draft.providers[providerId];
 			for (const [key, imported] of Object.entries(draft.importedProfiles)) if (imported.routeKey === routeKey || imported.providerId === providerId) delete draft.importedProfiles[key];
 		});
-		this.refreshDirectory();
 		return this.clientState();
 	}
 	async clearRemoteModels(providerId) {
@@ -2710,7 +2653,6 @@ var ProviderRuntime = class {
 			};
 		});
 		if (input.apiKey !== void 0 && input.apiKey.trim().length > 0) await this.ctx.credentials.set(asCredentialRef(apiKeyRef), input.apiKey.trim());
-		this.refreshDirectory();
 		await this.syncChatProfile(id);
 		return this.clientState();
 	}
@@ -3236,7 +3178,7 @@ const name = "dsh-unified-provider";
 const inject = [
 	"webServer",
 	"connection",
-	"connection.authentication",
+	"connection:authentication",
 	"llm",
 	"settings",
 	"credentials"

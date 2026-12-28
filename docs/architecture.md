@@ -1,6 +1,6 @@
 # dsh-unified-provider architecture
 
-Minimum DSH version: `0.3.0-rc.1`. Development dependencies target `0.3.0-rc.3`.
+Minimum DSH version: `0.4.0-rc.1`. Development dependencies target `0.4.0-rc.1`.
 
 ## Scope
 
@@ -12,7 +12,7 @@ Minimum DSH version: `0.3.0-rc.1`. Development dependencies target `0.3.0-rc.3`.
 ## Host
 
 - `src/index.ts` registers the H3 server in a `ctx.effect` and starts the `providers` service. The service gets the active plugin context through `getServerContext<Context>(server)`.
-- `src/server/index.ts` is a `dsh-h3` `defineWebServer`. Its middleware calls `ctx.connection.admit()` (including the `connection.authentication` injection) and rejects unauthenticated requests. Every `/api/unified-provider/*` route is behind that check.
+- `src/server/index.ts` is a `dsh-h3` `defineWebServer`. Its middleware calls `ctx.connection.admit()` and rejects unauthenticated requests. The plugin injects `connection:authentication` alongside `connection` for Cordis 4.3, and every `/api/unified-provider/*` route is behind that check.
 - `src/server/routes/*.ts` validate input with small H3 helpers and call `providers` methods; expected failures are HTTPErrors.
 - `src/service/providers.ts` is the only domain service module. It exports `providers = defineService({...})`; the `ProviderRuntime` class and all mutable queues/attempt maps are module-private. Public DTOs live in `src/service/providers.types.ts`.
 - `src/storage/state-store.ts` owns the JSON file with an atomic temp-write/rename and a serialized transaction queue. Unreadable JSON fails loudly and is not overwritten.
@@ -29,7 +29,7 @@ Minimum DSH version: `0.3.0-rc.1`. Development dependencies target `0.3.0-rc.3`.
 
 ## NearToken integration
 
-NearToken is a synthetic provider card outside the model-bank catalog. Its provider identity and UI live under `src/lib/neartoken.ts` and `src/client/ui/NearTokenPanel.tsx`; the host does not add H3 routes or a second provider. The card is enabled by default and lives in the normal enabled-provider group with no featured treatment or separate section. Without the separate `dsh-neartoken` bundle installed, its detail page shows one install button; the client calls the DSH Plugin Manager Remote (`remote.pluginManager.listBundles`, `installBundle`, `setBundleEnabled`) and shows reload/restart guidance from the outcome. With the bundle installed, it calls the bundle's own authenticated `/neartoken/status|authorize|cancel|open|logout|models` routes. Account/model state therefore belongs to `dsh-neartoken`; our state never creates a `lobe-neartoken` profile and never stores its token. Its sign-in writes the credential under the bundle's own reference.
+NearToken is a synthetic provider card outside the model-bank catalog. Its provider identity and UI live under `src/lib/neartoken.ts` and `src/client/ui/NearTokenPanel.tsx`; the host does not add H3 routes or a second provider. The card is enabled by default and lives in the normal enabled-provider group with no featured treatment or separate section. Without the separate `dsh-neartoken` bundle installed, its detail page shows one install button; the client calls the DSH Plugin Manager Remote (`remote:pluginManager.listBundles`, `installBundle`, `setBundleEnabled`) and shows reload/restart guidance from the outcome. With the bundle installed, it calls the bundle's own authenticated `/neartoken/status|authorize|cancel|open|logout|models` routes. Account/model state therefore belongs to `dsh-neartoken`; our state never creates a `lobe-neartoken` profile and never stores its token. Its sign-in writes the credential under the bundle's own reference.
 
 ## Official ASR
 
@@ -38,7 +38,7 @@ When the optional `speechToText` service is present (official experimental voice
 ## Client
 
 - `src/client/index.tsx` registers locale dictionaries, the `settings.section` entry `unified-provider` (label 服务商), and its monochrome `settings.section.icon` using the official theme icon set. It also injects the NearToken install/enable closures.
-- NearToken is an external provider whose lifecycle stays with the `dsh-neartoken` bundle. Our client calls its authenticated `/neartoken/status|authorize|cancel|open|logout|models` routes, and uses `remote.pluginManager` to install/enable that bundle. It is rendered as an ordinary enabled provider (supplied PNG logo, no special section), never as an `llm-pi-ai` profile of ours.
+- NearToken is an external provider whose lifecycle stays with the `dsh-neartoken` bundle. Our client calls its authenticated `/neartoken/status|authorize|cancel|open|logout|models` routes, and uses `remote:pluginManager` to install/enable that bundle. It is rendered as an ordinary enabled provider (supplied PNG logo, no special section), never as an `llm-pi-ai` profile of ours.
 - Pages/components are in `src/client/ui/`. Controls are official `@deepseek-ai/dsh-client-ui-primitives` exports through `src/client/components/official.ts`; selectors are official `Menu` surfaces with `maxVisibleRows=10`, not native selects.
 - State is loaded from the H3 API and updated from returned snapshots; UI-only state (selected provider, tabs, query, drafts) is local React state. No second backend store.
 - Styling follows official settings spacing from `dsh-client-ui-settings-general` and `dsh-client-ui-settings-models`; see `docs/ui-guidelines.md`.

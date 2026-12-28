@@ -72,7 +72,7 @@ describe('dsh-unified-provider in a real DSH instance', () => {
       throw new Error('Missing Chromium. Run pnpm exec playwright install chromium.')
     home = await mkdtemp(join(tmpdir(), 'dsh-unified-e2e-'))
     const env = dshEnv(home)
-    const installed = spawnSync(process.execPath, [cli, 'plugin', '--profile', 'web', 'add', '--ignore-scripts', `link:${repoRoot.replaceAll('\\', '/')}`, 'dsh-taiwind@^0.4.2', '@deepseek-ai/dsh-experimental-voice-input-bundle@0.3.0-rc.3'], {
+    const installed = spawnSync(process.execPath, [cli, 'plugin', '--profile', 'web', 'add', '--ignore-scripts', `link:${repoRoot.replaceAll('\\', '/')}`, 'dsh-taiwind@^0.5.0', '@deepseek-ai/dsh-experimental-voice-input-bundle@0.4.0-rc.1'], {
       cwd: home,
       encoding: 'utf8',
       env,
@@ -111,7 +111,7 @@ describe('dsh-unified-provider in a real DSH instance', () => {
     await browser?.close().catch(() => undefined)
     killTree()
     if (home !== '')
-      await rm(home, { recursive: true, force: true })
+      await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   })
 
   it('lists providers and filters them from the search input', async () => {
@@ -269,5 +269,62 @@ describe('dsh-unified-provider in a real DSH instance', () => {
     await service.selectOption(id, { timeout: 8000 })
     await expect.poll(() => readFile(join(home, 'profiles', 'web', 'cordis.patch.yml'), 'utf8')).toContain(id)
     await expect.poll(() => service.inputValue()).toBe(id)
+  })
+
+  it('creates, updates, syncs, and deletes a custom gateway provider', async () => {
+    const current = page!
+    const created = await current.evaluate(async () => {
+      const post = async (path: string, body: object): Promise<{ status: number, payload: unknown }> => {
+        const response = await fetch(`/api/unified-provider/${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        return { status: response.status, payload: await response.json() }
+      }
+      const created = await post('providers/create', {
+        id: 'e2e-gateway',
+        name: 'E2E Gateway',
+        sdkType: 'openai',
+        baseURL: 'https://gateway.example.invalid/v1',
+        apiKey: 'sk-e2e-invalid',
+      })
+      const model = await post('models/save', {
+        providerId: 'e2e-gateway',
+        modelId: 'e2e-chat',
+        create: true,
+        patch: { displayName: 'E2E Chat', type: 'chat', enabled: true },
+      })
+      const updated = await post('providers/update', { providerId: 'e2e-gateway', name: 'E2E Gateway Updated' })
+      const state = await (await fetch('/api/unified-provider/state')).json() as {
+        state: { providers: Record<string, { enabled?: boolean, customProvider?: { name?: string }, modelOverrides?: Record<string, { enabled?: boolean }> }> }
+      }
+      return {
+        statuses: [created.status, model.status, updated.status],
+        created: created.payload as { state: { providers: Record<string, { customProvider?: { name?: string } }> } },
+        updated: updated.payload as { state: { providers: Record<string, { customProvider?: { name?: string } }> } },
+        state: state.state.providers['e2e-gateway'],
+      }
+    })
+    expect(created.statuses).toEqual([200, 200, 200])
+    expect(created.created.state.providers['e2e-gateway']?.customProvider?.name).toBe('E2E Gateway')
+    expect(created.state?.enabled).toBe(true)
+    expect(created.state?.modelOverrides?.['e2e-chat']?.enabled).toBe(true)
+    expect(created.updated.state.providers['e2e-gateway']?.customProvider?.name).toBe('E2E Gateway Updated')
+    const profile = () => readFile(join(home, 'profiles', 'web', 'cordis.patch.yml'), 'utf8')
+    await expect.poll(profile).toContain('lobe-custom-e2e-gateway')
+    expect(await profile()).toContain('e2e-chat')
+    expect(await profile()).toContain('E2E Gateway Updated')
+    const removed = await current.evaluate(async () => {
+      const response = await fetch('/api/unified-provider/providers/delete', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ providerId: 'e2e-gateway' }),
+      })
+      const state = await (await fetch('/api/unified-provider/state')).json() as { state: { providers: Record<string, unknown> } }
+      return { status: response.status, hasProvider: 'e2e-gateway' in state.state.providers }
+    })
+    expect(removed).toEqual({ status: 200, hasProvider: false })
+    expect(await profile()).not.toContain('lobe-custom-e2e-gateway')
   })
 })
