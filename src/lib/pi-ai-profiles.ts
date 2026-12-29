@@ -106,7 +106,7 @@ export function providerAiProtocol(provider: CatalogProvider, state: ProviderSta
   return protocol
 }
 
-export function buildChatProfile(provider: CatalogProvider, state: ProviderState | undefined): PiAiProviderProfile | undefined {
+export function buildChatProfile(provider: CatalogProvider, state: ProviderState | undefined, fallbackBaseURL?: string): PiAiProviderProfile | undefined {
   if (provider.id === 'deepseek')
     return undefined
   const routeKey = providerRouteKey(provider.id, state)
@@ -121,7 +121,9 @@ export function buildChatProfile(provider: CatalogProvider, state: ProviderState
     }
   }
   const api = providerAiProtocol(provider, state)
-  const baseURL = (typeof state?.config?.baseURL === 'string' && state.config.baseURL.length > 0 ? state.config.baseURL : undefined) ?? defaultBaseURL(provider.id)
+  const baseURL = (typeof state?.config?.baseURL === 'string' && state.config.baseURL.length > 0 ? state.config.baseURL : undefined)
+    ?? defaultBaseURL(provider.id)
+    ?? fallbackBaseURL
   if (api === undefined || baseURL === undefined)
     return undefined
   const apiKeyEnv = typeof state?.apiKeyRef === 'string' && state.apiKeyRef.length > 0 ? state.apiKeyRef : defaultApiKeyRef(routeKey)

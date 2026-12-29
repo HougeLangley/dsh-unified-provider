@@ -10,7 +10,7 @@ import type { ClientStateView, CreateCustomProviderInput, CredentialStateView, O
 import { isDeepStrictEqual } from 'node:util'
 import { getServerContext } from 'dsh-h3/utils'
 import { catalogModels, catalogProviderIds, providerOf } from '../catalog/snapshot'
-import { defaultBaseURL, providerRequiresApiKey, providerSupportsChat } from '../lib/lobehub-adapters'
+import { defaultBaseURL, providerRequiresApiKey, providerSupportsChat, resolveDefaultBaseURL, routeDefaultBaseURL } from '../lib/lobehub-adapters'
 import { isOAuthProviderId, lobeProviderIdForOAuthRoute, oauthCredentialKey } from '../lib/oauth-providers'
 import { isOfficialDeepSeek, OFFICIAL_DEEPSEEK_API_KEY_REF, OFFICIAL_DEEPSEEK_PROVIDER_ID, OFFICIAL_DEEPSEEK_ROUTE_KEY } from '../lib/official-deepseek'
 import {
@@ -95,10 +95,11 @@ function applyProfileModel(base: CatalogModel, profileModel: PiAiModelProfile): 
   return next
 }
 
-function profileConfig(profile: PiAiProviderProfile, previous?: ProviderConfigState): ProviderConfigState {
+function profileConfig(profile: PiAiProviderProfile, previous?: ProviderConfigState, fallbackBaseURL?: string): ProviderConfigState {
   const config: ProviderConfigState = { ...previous }
-  if (profile.baseURL)
-    config.baseURL = profile.baseURL
+  const baseURL = profile.baseURL ?? fallbackBaseURL
+  if (baseURL)
+    config.baseURL = baseURL
   else
     delete config.baseURL
   const headers = publicProviderHeaders(profile.headers)
@@ -313,7 +314,7 @@ class ProviderRuntime {
     if (provider === undefined || !(state?.enabled ?? provider.enabled === true))
       throw new Error('ASR 服务商已停用')
     const configured = typeof state.config?.baseURL === 'string' ? state.config.baseURL : undefined
-    const baseURL = configured !== undefined && configured.length > 0 ? configured : defaultBaseURL(providerId)
+    const baseURL = configured !== undefined && configured.length > 0 ? configured : this.defaultBaseURLFor(providerId)
     if (baseURL === undefined)
       throw new Error('请先填写 ASR 服务商的 API 地址')
     const apiKey = this.providerNeedsApiKey(providerId) ? await this.resolvedApiKey(providerId) : undefined
@@ -347,6 +348,8 @@ class ProviderRuntime {
     const pendingRoutes = Object.keys(profiles).filter(routeKey => state.importedProfiles[routeKey] === undefined && !owners.has(routeKey))
     if (pendingRoutes.length === 0)
       return
+    const configurableProviders = this.ctx.llm.listConfigurableProviders()
+    const routeBaseURLs = new Map(pendingRoutes.map(routeKey => [routeKey, routeDefaultBaseURL(routeKey, configurableProviders)] as const))
     const imported: Record<string, ImportedRoute> = {}
     for (const routeKey of pendingRoutes) {
       const profile = profiles[routeKey]!
@@ -395,7 +398,7 @@ class ProviderRuntime {
             routeKey,
             apiKeyRef: keyRef,
             imported: true,
-            config: profileConfig(profile, previous.config),
+            config: profileConfig(profile, previous.config, defaultBaseURL(providerId) === undefined ? routeBaseURLs.get(routeKey) : undefined),
             modelOverrides: overrides,
             ...(Object.keys(customModels).length === 0 ? {} : { customModels }),
             updatedAt: now,
@@ -420,7 +423,7 @@ class ProviderRuntime {
             routeKey,
             apiKeyRef: keyRef,
             imported: true,
-            config: profileConfig(profile),
+            config: profileConfig(profile, undefined, routeBaseURLs.get(routeKey)),
             customModels: models,
             customProvider: {
               name: profile.displayName ?? routeKey,
@@ -552,8 +555,8 @@ class ProviderRuntime {
         throw new ProviderHeaderError('此服务商不支持自定义请求头')
       this.requireEditableHeaders(providerId)
     }
-    const previousURL = old?.config?.baseURL || defaultBaseURL(providerId)
-    const nextURL = Object.hasOwn(patch, 'baseURL') ? patch.baseURL || defaultBaseURL(providerId) : previousURL
+    const previousURL = old?.config?.baseURL || this.defaultBaseURLFor(providerId)
+    const nextURL = Object.hasOwn(patch, 'baseURL') ? patch.baseURL || this.defaultBaseURLFor(providerId) : previousURL
     if (nextURL !== previousURL) {
       this.requireEditableHeaders(providerId)
       if (nextURL) {
@@ -636,6 +639,7 @@ class ProviderRuntime {
     await this.importOfficialProfiles()
     const profiles = readPiAiProfiles(this.ctx).profiles
     const owners = this.routeOwners(this.store.current)
+    const configurableProviders = this.ctx.llm.listConfigurableProviders()
     const entries: Array<{
       providerId: string
       route: string
@@ -644,6 +648,7 @@ class ProviderRuntime {
       enabledIds: Set<string>
       resolved: LlmModelInfo[]
       modelsKnown: boolean
+      fallbackBaseURL?: string
     }> = []
     for (const [route, profile] of Object.entries(profiles)) {
       const providerId = owners.get(route)
@@ -663,7 +668,18 @@ class ProviderRuntime {
           enabledIds = new Set<string>()
         }
       }
-      entries.push({ providerId, route, profile, profileModelMap, enabledIds, resolved, modelsKnown })
+      entries.push({
+        providerId,
+        route,
+        profile,
+        profileModelMap,
+        enabledIds,
+        resolved,
+        modelsKnown,
+        fallbackBaseURL: providerOf(providerId) !== undefined && defaultBaseURL(providerId) !== undefined
+          ? undefined
+          : routeDefaultBaseURL(route, configurableProviders),
+      })
     }
     const before = new Set(this.knownProfileRoutes)
     const after = new Set(Object.keys(profiles))
@@ -732,7 +748,7 @@ class ProviderRuntime {
           }
         }
 
-        const config = profileConfig(entry.profile, previous.config)
+        const config = profileConfig(entry.profile, previous.config, entry.fallbackBaseURL)
         if (provider !== undefined && protocolForProvider(provider) === 'openai-completions')
           config.enableResponseApi = entry.profile.api === 'openai-responses'
         const apiKeyRef = entry.profile.apiKeyEnv ?? previous.apiKeyRef ?? defaultApiKeyRef(entry.route)
@@ -790,7 +806,7 @@ class ProviderRuntime {
         await removePiAiProfile(this.ctx, routeKey)
       return
     }
-    const profile = buildChatProfile(provider, providerState)
+    const profile = buildChatProfile(provider, providerState, routeDefaultBaseURL(routeKey, this.ctx.llm.listConfigurableProviders()))
     if (profile === undefined)
       return
     const current = readPiAiProfiles(this.ctx).profiles[routeKey]
@@ -901,6 +917,10 @@ class ProviderRuntime {
     }
   }
 
+  private defaultBaseURLFor(providerId: string): string | undefined {
+    return resolveDefaultBaseURL(providerId, this.routeKeyOf(providerId), this.ctx.llm.listConfigurableProviders())
+  }
+
   private async discoveryFor(providerId: string): Promise<{ provider?: string, baseURL: string, api: string, apiKey?: string }> {
     const provider = this.providerDefinition(providerId)
     if (provider === undefined)
@@ -912,7 +932,7 @@ class ProviderRuntime {
     if (api === undefined)
       throw new Error('该服务商的接口协议尚不支持 DSH 模型发现')
     const configured = typeof providerState?.config?.baseURL === 'string' ? providerState.config.baseURL : undefined
-    const baseURL = configured !== undefined && configured.length > 0 ? configured : defaultBaseURL(providerId)
+    const baseURL = configured !== undefined && configured.length > 0 ? configured : this.defaultBaseURLFor(providerId)
     if (baseURL === undefined)
       throw new Error('请先填写 API 代理地址')
     const apiKey = this.providerNeedsApiKey(providerId) ? await this.resolvedApiKey(providerId) : undefined
