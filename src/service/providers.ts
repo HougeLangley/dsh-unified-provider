@@ -51,6 +51,8 @@ function modelCardFromInfo(providerId: string, info: LlmModelInfo, profileModel?
   const abilities: Record<string, boolean> = {}
   if (info.inputModalities?.includes('image'))
     abilities.vision = true
+  if (profileModel?.reasoningEfforts !== undefined)
+    abilities.reasoning = profileModel.reasoningEfforts !== false
   return {
     id: info.id,
     providerId,
@@ -59,6 +61,7 @@ function modelCardFromInfo(providerId: string, info: LlmModelInfo, profileModel?
     ...(info.description === undefined ? {} : { description: info.description }),
     ...(profileModel?.contextWindow === undefined ? {} : { contextWindowTokens: profileModel.contextWindow }),
     ...(profileModel?.maxTokens === undefined ? {} : { maxOutput: profileModel.maxTokens }),
+    ...(profileModel?.reasoningEfforts === undefined ? {} : { reasoningEfforts: profileModel.reasoningEfforts as CatalogModel['reasoningEfforts'] }),
     ...(Object.keys(abilities).length > 0 ? { abilities } : {}),
     enabled: true,
   } as CatalogModel
@@ -90,8 +93,16 @@ function applyProfileModel(base: CatalogModel, profileModel: PiAiModelProfile): 
     next.contextWindowTokens = profileModel.contextWindow
   if (profileModel.maxTokens !== undefined)
     next.maxOutput = profileModel.maxTokens
-  if (profileModel.input !== undefined)
-    next.abilities = { ...(base.abilities ?? {}), vision: profileModel.input.includes('image') }
+  if (profileModel.input !== undefined || profileModel.reasoningEfforts !== undefined) {
+    const abilities = { ...(base.abilities ?? {}) }
+    if (profileModel.input !== undefined)
+      abilities.vision = profileModel.input.includes('image')
+    if (profileModel.reasoningEfforts !== undefined)
+      abilities.reasoning = profileModel.reasoningEfforts !== false
+    next.abilities = abilities
+  }
+  if (profileModel.reasoningEfforts !== undefined)
+    next.reasoningEfforts = profileModel.reasoningEfforts as CatalogModel['reasoningEfforts']
   return next
 }
 

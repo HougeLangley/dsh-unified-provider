@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { providerOf } from '../src/catalog/snapshot'
 import { defaultBaseURL, resolveDefaultBaseURL, routeDefaultBaseURL } from '../src/lib/lobehub-adapters'
-import { buildChatProfile } from '../src/lib/pi-ai-profiles'
+import { buildChatProfile, mapChatModelToPiAiProfile, reasoningEffortsForModel } from '../src/lib/pi-ai-profiles'
 import { providerRouteKey } from '../src/storage/state-store'
 
 describe('pi-ai chat profile projection', () => {
@@ -71,6 +71,67 @@ describe('pi-ai chat profile projection', () => {
     expect(profile?.baseURL).toBe('https://api.kimi.com/coding/v1')
     expect(profile?.api).toBe('openai-completions')
     expect(profile?.models?.map(model => model.id)).toEqual(['k3.2-flash'])
+  })
+
+  it('maps an explicit reasoning ability to the default thinking levels', () => {
+    const mapped = mapChatModelToPiAiProfile({
+      id: 'k3.2-flash',
+      providerId: 'imported-kimi-coding',
+      type: 'chat',
+      displayName: 'Kimi K3.2 Flash',
+      abilities: { reasoning: true },
+    })
+    expect(mapped.reasoningEfforts).toEqual({ off: null, low: 'low', medium: 'medium', high: 'high' })
+  })
+
+  it('preserves configured thinking levels and rejects incomplete configurations', () => {
+    expect(reasoningEffortsForModel({
+      id: 'k3.2-flash',
+      providerId: 'imported-kimi-coding',
+      type: 'chat',
+      displayName: 'Kimi K3.2 Flash',
+      reasoningEfforts: { off: null, low: 'low', high: 'high', unknown: 'ignored' },
+    })).toEqual({ off: null, low: 'low', high: 'high' })
+    expect(reasoningEffortsForModel({
+      id: 'k3.2-flash',
+      providerId: 'imported-kimi-coding',
+      type: 'chat',
+      displayName: 'Kimi K3.2 Flash',
+      reasoningEfforts: { off: null },
+      abilities: { reasoning: true },
+    })).toEqual({ off: null, low: 'low', medium: 'medium', high: 'high' })
+    expect(reasoningEffortsForModel({
+      id: 'plain',
+      providerId: 'openai',
+      type: 'chat',
+      displayName: 'Plain',
+      abilities: { reasoning: false },
+    })).toBe(false)
+  })
+
+  it('projects reasoningEfforts into a refreshed imported model profile', () => {
+    const provider = {
+      id: 'imported-kimi-coding',
+      name: 'kimi-coding',
+      description: '',
+      settings: { sdkType: 'openai', supportResponsesApi: true },
+    }
+    const profile = buildChatProfile(provider, {
+      enabled: true,
+      routeKey: 'kimi-coding',
+      customProvider: { name: 'kimi-coding', sdkType: 'openai', importedFromDsh: true },
+      customModels: {
+        'k3.2-flash': {
+          id: 'k3.2-flash',
+          providerId: 'imported-kimi-coding',
+          type: 'chat',
+          displayName: 'Kimi K3.2 Flash',
+          enabled: true,
+          reasoningEfforts: { off: null, low: 'low', high: 'high' },
+        },
+      },
+    }, 'https://api.kimi.com/coding/v1')
+    expect(profile?.models?.[0]?.reasoningEfforts).toEqual({ off: null, low: 'low', high: 'high' })
   })
 
   it('prefers an explicit imported provider base URL over the route default', () => {
